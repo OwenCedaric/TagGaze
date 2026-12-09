@@ -11,6 +11,8 @@ import {
   Trash2
 } from 'lucide-vue-next'
 import type { WatermarkConfig } from '@/types'
+import { readImageFilesFromInput } from '@/utils/imageFile'
+import { useImageDropZone } from '@/composables/useImageDropZone'
 
 const props = defineProps<{
   watermark: WatermarkConfig
@@ -22,32 +24,33 @@ const emit = defineEmits<{
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
-function handleImageUpload(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      const src = event.target.result as string
-      // Test natural image dimensions to calculate proportional height
-      const img = new Image()
-      img.onload = () => {
-        const aspect = img.naturalHeight / img.naturalWidth
-        const targetW = props.watermark.imageWidth || 160
-        emit('updateWatermark', {
-          type: 'image',
-          imageSrc: src,
-          imageWidth: targetW,
-          imageHeight: Math.round(targetW * aspect)
-        })
-      }
-      img.src = src
-    }
+function applyWatermarkImage(src: string) {
+  // Test natural image dimensions to calculate proportional height
+  const img = new Image()
+  img.onload = () => {
+    const aspect = img.naturalWidth > 0 ? img.naturalHeight / img.naturalWidth : 1
+    const targetW = props.watermark.imageWidth || 160
+    emit('updateWatermark', {
+      type: 'image',
+      imageSrc: src,
+      imageWidth: targetW,
+      imageHeight: Math.round(targetW * aspect)
+    })
   }
-  reader.readAsDataURL(file)
-  target.value = ''
+  img.src = src
+}
+
+const { isDragging: isDraggingWatermark, dropEvents: watermarkDropEvents } = useImageDropZone({
+  onDropImages: (images) => {
+    applyWatermarkImage(images[0].src)
+  }
+})
+
+async function handleImageUpload(e: Event) {
+  const images = await readImageFilesFromInput(e)
+  if (images[0]) {
+    applyWatermarkImage(images[0].src)
+  }
 }
 
 function handleRemoveImage() {
@@ -123,7 +126,20 @@ function setQuickPosition(pos: 'center' | 'bottom-right' | 'bottom-left' | 'top-
       </div>
 
       <!-- IMAGE WATERMARK CONTROLS -->
-      <div v-if="watermark.type === 'image'" class="space-y-4 p-3.5 bg-white border border-chronicle-border rounded-xl shadow-xs">
+      <div
+        v-if="watermark.type === 'image'"
+        v-on="watermarkDropEvents"
+        class="relative space-y-4 p-3.5 bg-white border rounded-xl shadow-xs transition"
+        :class="isDraggingWatermark ? 'border-dashed border-chronicle-accent bg-chronicle-accent-light/30' : 'border-chronicle-border'"
+      >
+        <div
+          v-if="isDraggingWatermark && watermark.imageSrc"
+          class="pointer-events-none absolute inset-0 z-10 rounded-xl bg-chronicle-accent-light/90 border-2 border-dashed border-chronicle-accent flex flex-col items-center justify-center gap-1.5 text-xs font-medium text-chronicle-primary"
+        >
+          <Upload class="w-5 h-5 text-chronicle-accent" />
+          <span>松开鼠标更换水印图片</span>
+        </div>
+
         <input
           ref="fileInputRef"
           type="file"
@@ -135,14 +151,17 @@ function setQuickPosition(pos: 'center' | 'bottom-right' | 'bottom-left' | 'top-
         <div v-if="!watermark.imageSrc">
           <button
             @click="fileInputRef?.click()"
-            class="w-full py-6 px-4 border-2 border-dashed border-chronicle-border hover:border-chronicle-accent rounded-xl bg-chronicle-fill/40 hover:bg-chronicle-fill text-chronicle-primary flex flex-col items-center justify-center gap-2 transition active:scale-[0.99]"
+            class="w-full py-6 px-4 border-2 border-dashed rounded-xl text-chronicle-primary flex flex-col items-center justify-center gap-2 transition active:scale-[0.99]"
+            :class="isDraggingWatermark ? 'border-chronicle-accent bg-chronicle-accent-light/40' : 'border-chronicle-border hover:border-chronicle-accent bg-chronicle-fill/40 hover:bg-chronicle-fill'"
           >
             <div class="w-10 h-10 rounded-full bg-white border border-chronicle-border flex items-center justify-center shadow-xs">
               <Upload class="w-5 h-5 text-chronicle-accent" />
             </div>
-            <div class="font-medium text-xs">点击上传水印图片</div>
+            <div class="font-medium text-xs">
+              {{ isDraggingWatermark ? '松开鼠标设为图片水印' : '点击或拖拽上传水印图片' }}
+            </div>
             <div class="text-[10px] text-chronicle-secondary font-light">
-              支持 PNG / SVG / JPG / WebP，推荐透明背景 PNG
+              支持拖拽图片至此 · PNG / SVG / JPG / WebP，推荐透明背景
             </div>
           </button>
         </div>

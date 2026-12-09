@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import Konva from 'konva'
-import { Upload, Sparkles, Image as ImageIcon } from 'lucide-vue-next'
+import { Upload, Sparkles, Image as ImageIcon, Plus } from 'lucide-vue-next'
 import type { CanvasDimensions, CanvasElement, TextElement, ImageElement, SvgElement, WatermarkConfig, GuideOverlayType, SplitConfig } from '@/types'
+import { readImageFilesFromInput } from '@/utils/imageFile'
+import { useImageDropZone } from '@/composables/useImageDropZone'
 
 const props = defineProps<{
   preset: CanvasDimensions
@@ -20,6 +22,7 @@ const emit = defineEmits<{
   (e: 'select', id: string | null): void
   (e: 'updateElement', id: string, partial: Partial<CanvasElement>): void
   (e: 'uploadBaseImage', src: string): void
+  (e: 'addImageElement', src: string, position?: { x: number; y: number }): void
   (e: 'editElementText', id: string): void
   (e: 'updateWatermark', partial: Partial<WatermarkConfig>): void
   (e: 'selectWatermark'): void
@@ -28,6 +31,7 @@ const emit = defineEmits<{
 }>()
 
 const viewportRef = ref<HTMLDivElement | null>(null)
+const canvasFrameRef = ref<HTMLDivElement | null>(null)
 const konvaContainerRef = ref<HTMLDivElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const splitSlotAInputRef = ref<HTMLInputElement | null>(null)
@@ -37,19 +41,46 @@ const splitSlotBInputRef = ref<HTMLInputElement | null>(null)
 const stageDisplaySize = ref({ width: 450, height: 600 })
 let currentScale = 1
 
-function handleSplitSlotFile(e: Event, slot: 'A' | 'B') {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      emit('setSplitImage', slot, event.target.result as string)
-    }
+function resolveDropPosition(e: DragEvent): { x: number; y: number } | undefined {
+  const rect = canvasFrameRef.value?.getBoundingClientRect()
+  if (!rect || rect.width <= 0 || rect.height <= 0) return undefined
+  if (
+    e.clientX < rect.left ||
+    e.clientX > rect.right ||
+    e.clientY < rect.top ||
+    e.clientY > rect.bottom
+  ) {
+    return undefined
   }
-  reader.readAsDataURL(file)
-  target.value = ''
+  return {
+    x: Math.round(((e.clientX - rect.left) / rect.width) * props.preset.width),
+    y: Math.round(((e.clientY - rect.top) / rect.height) * props.preset.height)
+  }
+}
+
+const { isDragging: isDraggingOverCanvas, dropEvents: canvasDropEvents } = useImageDropZone({
+  multiple: true,
+  onDropImages: (images, e) => {
+    const basePos = resolveDropPosition(e)
+    images.forEach((img, idx) => {
+      const pos = basePos
+        ? { x: basePos.x + idx * 32, y: basePos.y + idx * 32 }
+        : idx > 0
+          ? {
+              x: Math.round(props.preset.width / 2) + idx * 32,
+              y: Math.round(props.preset.height / 2) + idx * 32
+            }
+          : undefined
+      emit('addImageElement', img.src, pos)
+    })
+  }
+})
+
+async function handleSplitSlotFile(e: Event, slot: 'A' | 'B') {
+  const images = await readImageFilesFromInput(e)
+  if (images[0]) {
+    emit('setSplitImage', slot, images[0].src)
+  }
 }
 
 function triggerSlotUpload(slot: 'A' | 'B') {
@@ -1175,32 +1206,10 @@ watch(() => props.preset, () => {
   nextTick(initKonva)
 })
 
-function handleFileSelect(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      emit('uploadBaseImage', event.target.result as string)
-    }
-  }
-  reader.readAsDataURL(file)
-  target.value = ''
-}
-
-function handleDrop(e: DragEvent) {
-  e.preventDefault()
-  const file = e.dataTransfer?.files?.[0]
-  if (file && file.type.startsWith('image/')) {
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      if (event.target?.result) {
-        emit('uploadBaseImage', event.target.result as string)
-      }
-    }
-    reader.readAsDataURL(file)
+async function handleFileSelect(e: Event) {
+  const images = await readImageFilesFromInput(e)
+  if (images[0]) {
+    emit('uploadBaseImage', images[0].src)
   }
 }
 
@@ -1259,8 +1268,7 @@ defineExpose({
   <div
     ref="viewportRef"
     class="flex-1 h-full flex items-center justify-center bg-chronicle-surface pt-12 pb-6 px-4 md:px-8 overflow-hidden relative select-none"
-    @dragover.prevent
-    @drop="handleDrop"
+    v-on="canvasDropEvents"
   >
     <!-- Hidden File Input for Canvas trigger -->
     <input
@@ -1296,6 +1304,7 @@ defineExpose({
 
     <!-- Canvas Frame Container (Chronicle Frame with hairline border) -->
     <div
+      ref="canvasFrameRef"
       class="relative border border-chronicle-border/80 transition-all duration-300 shadow-sm overflow-hidden"
       :style="{
         width: `${stageDisplaySize.width}px`,
@@ -1305,22 +1314,47 @@ defineExpose({
       <!-- Dedicated Konva Stage Mounting Target -->
       <div ref="konvaContainerRef" class="w-full h-full"></div>
 
+      <!-- Drag-and-Drop Overlay: Adding Overlay Image Element onto Canvas -->
+      <div
+        v-if="isDraggingOverCanvas && (hasBaseImage || elements.length > 0 || (splitConfig && splitConfig.mode !== 'single'))"
+        class="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-white/80 backdrop-blur-sm border-2 border-dashed border-chronicle-accent p-6 text-center"
+      >
+        <div class="w-14 h-14 rounded-full bg-chronicle-accent-light border border-chronicle-accent/50 flex items-center justify-center mb-3 shadow-xs">
+          <Plus class="w-6 h-6 text-chronicle-accent" />
+        </div>
+        <div class="text-sm font-serif font-semibold text-chronicle-primary">
+          松开添加图片元素至画布
+        </div>
+        <div class="text-[11px] text-chronicle-secondary mt-1 font-light">
+          将作为独立贴图元素叠加于底图上方，不会替换原底图
+        </div>
+      </div>
+
       <!-- Chronicle Empty State Overlay: When NO Base Image and NO Elements are loaded (Single Mode) -->
       <div
         v-if="!hasBaseImage && elements.length === 0 && (!splitConfig || splitConfig.mode === 'single')"
-        class="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-white/95 backdrop-blur-md"
+        class="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center backdrop-blur-md transition-colors"
+        :class="isDraggingOverCanvas ? 'bg-chronicle-accent-light/95 ring-2 ring-inset ring-chronicle-accent' : 'bg-white/95'"
       >
         <!-- Center Geometric Hairline Circle -->
-        <div class="w-16 h-16 rounded-full border border-chronicle-border flex items-center justify-center mb-4 bg-chronicle-fill shadow-xs">
-          <ImageIcon class="w-7 h-7 text-chronicle-accent" />
+        <div
+          class="w-16 h-16 rounded-full border flex items-center justify-center mb-4 shadow-xs transition-colors"
+          :class="isDraggingOverCanvas ? 'border-chronicle-accent bg-white scale-105' : 'border-chronicle-border bg-chronicle-fill'"
+        >
+          <Plus v-if="isDraggingOverCanvas" class="w-7 h-7 text-chronicle-accent animate-bounce" />
+          <ImageIcon v-else class="w-7 h-7 text-chronicle-accent" />
         </div>
 
         <h2 class="text-base font-serif font-semibold text-chronicle-primary tracking-wide mb-1.5">
-          载入电商底图，开启 3:4 视觉编排
+          {{ isDraggingOverCanvas ? '松开添加图片元素至画布' : '载入电商底图，开启 3:4 视觉编排' }}
         </h2>
 
         <p class="text-xs text-chronicle-secondary font-light max-w-xs leading-relaxed mb-5">
-          支持商品实拍、概念图或白底图。拖拽图片至此、快捷键 Ctrl / Cmd + V 粘贴，或点击下方按钮载入。
+          {{
+            isDraggingOverCanvas
+              ? '将作为独立贴图图层添加；如需上传底图，请拖入左侧「底图」面板。'
+              : '请在左侧「底图」面板拖拽上传，或快捷键 Ctrl / Cmd + V 粘贴、点击下方按钮载入；拖拽图片至此画布将作为贴图元素叠加。'
+          }}
         </p>
 
         <div class="flex flex-col sm:flex-row items-center gap-2.5 w-full max-w-xs">

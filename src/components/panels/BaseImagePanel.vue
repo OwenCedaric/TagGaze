@@ -17,6 +17,8 @@ import {
   Rows
 } from 'lucide-vue-next'
 import type { ImageElement, SplitConfig } from '@/types'
+import { readImageFilesFromInput } from '@/utils/imageFile'
+import { useImageDropZone } from '@/composables/useImageDropZone'
 
 defineProps<{
   baseImage: ImageElement | undefined
@@ -40,34 +42,36 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const fileInputARef = ref<HTMLInputElement | null>(null)
 const fileInputBRef = ref<HTMLInputElement | null>(null)
 
-function handleFileSelect(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      emit('uploadBaseImage', event.target.result as string)
-    }
+const { isDragging: isDraggingBase, dropEvents: baseDropEvents } = useImageDropZone({
+  onDropImages: (images) => {
+    emit('uploadBaseImage', images[0].src)
   }
-  reader.readAsDataURL(file)
-  target.value = ''
+})
+
+const { isDragging: isDraggingSlotA, dropEvents: slotADropEvents } = useImageDropZone({
+  onDropImages: (images) => {
+    emit('setSplitImage', 'A', images[0].src)
+  }
+})
+
+const { isDragging: isDraggingSlotB, dropEvents: slotBDropEvents } = useImageDropZone({
+  onDropImages: (images) => {
+    emit('setSplitImage', 'B', images[0].src)
+  }
+})
+
+async function handleFileSelect(e: Event) {
+  const images = await readImageFilesFromInput(e)
+  if (images[0]) {
+    emit('uploadBaseImage', images[0].src)
+  }
 }
 
-function handleSplitFileSelect(e: Event, slot: 'A' | 'B') {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      emit('setSplitImage', slot, event.target.result as string)
-    }
+async function handleSplitFileSelect(e: Event, slot: 'A' | 'B') {
+  const images = await readImageFilesFromInput(e)
+  if (images[0]) {
+    emit('setSplitImage', slot, images[0].src)
   }
-  reader.readAsDataURL(file)
-  target.value = ''
 }
 
 function handleLoadDemo() {
@@ -161,7 +165,19 @@ function handleLoadDemo() {
       <!-- Dual Slot Upload Cards -->
       <div class="space-y-2.5">
         <!-- Slot A -->
-        <div class="p-3 bg-white border border-chronicle-border rounded-xl space-y-2 shadow-xs">
+        <div
+          v-on="slotADropEvents"
+          class="relative p-3 border rounded-xl space-y-2 shadow-xs transition"
+          :class="isDraggingSlotA ? 'border-dashed border-chronicle-accent bg-chronicle-accent-light/30' : 'bg-white border-chronicle-border'"
+        >
+          <div
+            v-if="isDraggingSlotA && splitConfig.imageA"
+            class="pointer-events-none absolute inset-0 z-10 rounded-xl bg-chronicle-accent-light/90 border-2 border-dashed border-chronicle-accent flex items-center justify-center gap-1.5 text-[11px] font-medium text-chronicle-primary"
+          >
+            <Upload class="w-3.5 h-3.5 text-chronicle-accent" />
+            <span>松开更换图片 A</span>
+          </div>
+
           <div class="flex items-center justify-between">
             <span class="font-medium text-chronicle-primary text-[11px]">
               {{ splitConfig.mode === 'split-vertical' ? '槽位 A · 左侧原图 (Before)' : '槽位 A · 上方原图 (Before)' }}
@@ -197,16 +213,32 @@ function handleLoadDemo() {
           <div v-else>
             <button
               @click="fileInputARef?.click()"
-              class="w-full py-3 px-3 rounded-lg border-2 border-dashed border-chronicle-border hover:border-chronicle-accent bg-chronicle-surface hover:bg-white text-chronicle-primary font-medium flex items-center justify-center gap-2 transition shadow-xs"
+              class="w-full py-3 px-3 rounded-lg border-2 border-dashed text-chronicle-primary font-medium flex flex-col items-center justify-center gap-1 transition shadow-xs"
+              :class="isDraggingSlotA ? 'border-chronicle-accent bg-chronicle-accent-light/40' : 'border-chronicle-border hover:border-chronicle-accent bg-chronicle-surface hover:bg-white'"
             >
-              <Upload class="w-3.5 h-3.5 text-chronicle-accent" />
-              <span>上传对比前图片 (Slot A)</span>
+              <div class="flex items-center gap-1.5">
+                <Upload class="w-3.5 h-3.5 text-chronicle-accent" />
+                <span>{{ isDraggingSlotA ? '松开载入对比前图片 (Slot A)' : '点击或拖拽上传对比前图片 (Slot A)' }}</span>
+              </div>
+              <span class="text-[9px] text-chronicle-secondary font-light">支持直接拖拽图片至此槽位</span>
             </button>
           </div>
         </div>
 
         <!-- Slot B -->
-        <div class="p-3 bg-white border border-chronicle-border rounded-xl space-y-2 shadow-xs">
+        <div
+          v-on="slotBDropEvents"
+          class="relative p-3 border rounded-xl space-y-2 shadow-xs transition"
+          :class="isDraggingSlotB ? 'border-dashed border-chronicle-accent bg-chronicle-accent-light/30' : 'bg-white border-chronicle-border'"
+        >
+          <div
+            v-if="isDraggingSlotB && splitConfig.imageB"
+            class="pointer-events-none absolute inset-0 z-10 rounded-xl bg-chronicle-accent-light/90 border-2 border-dashed border-chronicle-accent flex items-center justify-center gap-1.5 text-[11px] font-medium text-chronicle-primary"
+          >
+            <Upload class="w-3.5 h-3.5 text-chronicle-accent" />
+            <span>松开更换图片 B</span>
+          </div>
+
           <div class="flex items-center justify-between">
             <span class="font-medium text-chronicle-primary text-[11px]">
               {{ splitConfig.mode === 'split-vertical' ? '槽位 B · 右侧效果图 (After)' : '槽位 B · 下方效果图 (After)' }}
@@ -242,10 +274,14 @@ function handleLoadDemo() {
           <div v-else>
             <button
               @click="fileInputBRef?.click()"
-              class="w-full py-3 px-3 rounded-lg border-2 border-dashed border-chronicle-border hover:border-chronicle-accent bg-chronicle-surface hover:bg-white text-chronicle-primary font-medium flex items-center justify-center gap-2 transition shadow-xs"
+              class="w-full py-3 px-3 rounded-lg border-2 border-dashed text-chronicle-primary font-medium flex flex-col items-center justify-center gap-1 transition shadow-xs"
+              :class="isDraggingSlotB ? 'border-chronicle-accent bg-chronicle-accent-light/40' : 'border-chronicle-border hover:border-chronicle-accent bg-chronicle-surface hover:bg-white'"
             >
-              <Upload class="w-3.5 h-3.5 text-chronicle-accent" />
-              <span>上传对比后图片 (Slot B)</span>
+              <div class="flex items-center gap-1.5">
+                <Upload class="w-3.5 h-3.5 text-chronicle-accent" />
+                <span>{{ isDraggingSlotB ? '松开载入对比后图片 (Slot B)' : '点击或拖拽上传对比后图片 (Slot B)' }}</span>
+              </div>
+              <span class="text-[9px] text-chronicle-secondary font-light">支持直接拖拽图片至此槽位</span>
             </button>
           </div>
         </div>
@@ -371,14 +407,26 @@ function handleLoadDemo() {
     <!-- ===================== B. SINGLE BASE IMAGE CONTROLS ===================== -->
     <div v-else class="space-y-4">
       <!-- Upload Hero Card -->
-      <div class="border border-chronicle-border rounded-xl p-4 bg-chronicle-surface space-y-3 shadow-xs">
+      <div
+        v-on="baseDropEvents"
+        class="relative border rounded-xl p-4 space-y-3 shadow-xs transition"
+        :class="isDraggingBase ? 'border-dashed border-chronicle-accent bg-chronicle-accent-light/30' : 'border-chronicle-border bg-chronicle-surface'"
+      >
+        <div
+          v-if="isDraggingBase"
+          class="pointer-events-none absolute inset-0 z-10 rounded-xl bg-chronicle-accent-light/90 border-2 border-dashed border-chronicle-accent flex flex-col items-center justify-center gap-1.5 text-xs font-medium text-chronicle-primary"
+        >
+          <Upload class="w-5 h-5 text-chronicle-accent" />
+          <span>{{ baseImage ? '松开鼠标更换画布底图' : '松开鼠标载入画布底图' }}</span>
+        </div>
+
         <div class="flex items-center gap-2 text-chronicle-primary font-serif font-semibold text-sm">
           <ImageIcon class="w-4 h-4 text-chronicle-accent" />
           <span>电商底图资产</span>
         </div>
 
         <p class="text-[11px] leading-relaxed text-chronicle-secondary font-light">
-          支持实拍商品图、白底图或 AI 生成图。载入后自动锚定 3:4 黄金画幅，保障主图视觉下限。
+          支持实拍商品图、白底图或 AI 生成图，可点击选取或直接拖拽图片至此卡片上传。载入后自动锚定 3:4 黄金画幅，保障主图视觉下限。
         </p>
 
         <div class="flex flex-col gap-2 pt-1">
@@ -387,7 +435,7 @@ function handleLoadDemo() {
             class="w-full py-2.5 px-3 rounded-lg bg-chronicle-primary text-white hover:bg-neutral-800 font-medium flex items-center justify-center gap-2 transition active:scale-[0.99] shadow-xs"
           >
             <Upload class="w-3.5 h-3.5" />
-            <span>{{ baseImage ? '更换本地图片文件' : '选取本地图片文件' }}</span>
+            <span>{{ baseImage ? '点击或拖拽更换底图文件' : '点击或拖拽上传图片文件' }}</span>
           </button>
 
           <button

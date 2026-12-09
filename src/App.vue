@@ -18,6 +18,7 @@ import { useExport } from './composables/useExport'
 import { useBrandKit } from './composables/useBrandKit'
 import { exportProjectFile, parseProjectFile } from './utils/projectFile'
 import { SimpleZip } from './utils/simpleZip'
+import { hasDraggedFiles } from './utils/imageFile'
 import type { TabType } from './components/layout/Sidebar.vue'
 import type { TextElement, SvgElement, ExportOptions, BatchImageItem, BatchExportOptions } from './types'
 
@@ -302,6 +303,21 @@ async function handleStartBatch(images: BatchImageItem[], options: BatchExportOp
   }
 }
 
+function handleRootDragOver(e: DragEvent) {
+  if (hasDraggedFiles(e)) {
+    e.preventDefault()
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'none'
+    }
+  }
+}
+
+function handleRootDrop(e: DragEvent) {
+  if (hasDraggedFiles(e)) {
+    e.preventDefault()
+  }
+}
+
 // Global Keyboard shortcuts (Undo/Redo/Delete)
 function handleKeydown(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName
@@ -343,7 +359,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="h-screen w-screen flex flex-col bg-chronicle-surface text-chronicle-primary overflow-hidden font-sans">
+  <div
+    class="h-screen w-screen flex flex-col bg-chronicle-surface text-chronicle-primary overflow-hidden font-sans"
+    @dragover="handleRootDragOver"
+    @drop="handleRootDrop"
+  >
     <!-- Chronicle Top Navigation Header -->
     <Header
       :current-preset="currentPreset"
@@ -441,6 +461,7 @@ onUnmounted(() => {
           @select="handleSelectElement"
           @update-element="updateElement"
           @upload-base-image="handleBaseImageUpload"
+          @add-image-element="(src, pos) => addSticker(src, pos)"
           @edit-element-text="handleEditElementText"
           @update-watermark="updateWatermark"
           @select-watermark="activeTab = 'watermark'"

@@ -373,28 +373,46 @@ export function useCanvas() {
     saveSnapshot()
   }
 
-  function addSticker(src: string) {
-    const imgEl: ImageElement = {
-      id: 'sticker_' + Date.now() + Math.random().toString(36).slice(2, 6),
-      type: 'image',
-      src,
-      isBaseImage: false,
-      x: currentPreset.value.width / 2 - 120,
-      y: currentPreset.value.height / 2 - 120,
-      width: 240,
-      height: 240,
-      rotation: 0,
-      scaleX: 1,
-      scaleY: 1,
-      opacity: 1,
-      locked: false,
-      zIndex: elements.value.length + 1
-    }
+  function addSticker(src: string, position?: { x: number; y: number }) {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      const natW = img.naturalWidth || 240
+      const natH = img.naturalHeight || 240
+      const targetMax = 280
+      const scale = Math.min(targetMax / natW, targetMax / natH)
+      const width = Math.max(40, Math.round(natW * scale))
+      const height = Math.max(40, Math.round(natH * scale))
 
-    elements.value.push(imgEl)
-    selectedId.value = imgEl.id
-    saveSnapshot()
-    return imgEl
+      const rawX = position ? Math.round(position.x - width / 2) : Math.round((currentPreset.value.width - width) / 2)
+      const rawY = position ? Math.round(position.y - height / 2) : Math.round((currentPreset.value.height - height) / 2)
+      const x = Math.max(0, Math.min(currentPreset.value.width - width, rawX))
+      const y = Math.max(0, Math.min(currentPreset.value.height - height, rawY))
+
+      const imgEl: ImageElement = {
+        id: 'sticker_' + Date.now() + Math.random().toString(36).slice(2, 6),
+        type: 'image',
+        src,
+        isBaseImage: false,
+        naturalWidth: natW,
+        naturalHeight: natH,
+        x,
+        y,
+        width,
+        height,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        locked: false,
+        zIndex: elements.value.length + 1
+      }
+
+      elements.value.push(imgEl)
+      selectedId.value = imgEl.id
+      saveSnapshot()
+    }
+    img.src = src
   }
 
   function addSvg(

@@ -16,6 +16,8 @@ import {
 } from 'lucide-vue-next'
 import { SVG_ASSETS, ASSET_CATEGORIES } from '@/constants/assets'
 import type { SvgElement, BrandKitConfig } from '@/types'
+import { readImageFilesFromInput } from '@/utils/imageFile'
+import { useImageDropZone } from '@/composables/useImageDropZone'
 
 defineProps<{
   activeSvg: SvgElement | null
@@ -43,34 +45,31 @@ const filteredAssets = computed(() => {
   return SVG_ASSETS.filter((a) => a.category === selectedCategory.value)
 })
 
-function handleFileUpload(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      emit('uploadLogo', event.target.result as string)
-    }
+const { isDragging: isDraggingBrandLogo, dropEvents: brandLogoDropEvents } = useImageDropZone({
+  onDropImages: (images) => {
+    emit('updateBrandKit', { logoSrc: images[0].src })
   }
-  reader.readAsDataURL(file)
-  target.value = ''
+})
+
+const { isDragging: isDraggingCustomLogo, dropEvents: customLogoDropEvents } = useImageDropZone({
+  multiple: true,
+  onDropImages: (images) => {
+    images.forEach((img) => emit('uploadLogo', img.src))
+  }
+})
+
+async function handleFileUpload(e: Event) {
+  const images = await readImageFilesFromInput(e)
+  if (images[0]) {
+    emit('uploadLogo', images[0].src)
+  }
 }
 
-function handleBrandLogoUpload(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      emit('updateBrandKit', { logoSrc: event.target.result as string })
-    }
+async function handleBrandLogoUpload(e: Event) {
+  const images = await readImageFilesFromInput(e)
+  if (images[0]) {
+    emit('updateBrandKit', { logoSrc: images[0].src })
   }
-  reader.readAsDataURL(file)
-  target.value = ''
 }
 
 async function pickBadgeColor() {
@@ -183,7 +182,19 @@ async function pickBadgeColor() {
         <!-- Permanent Brand Logo Uploader -->
         <div class="space-y-1.5">
           <label class="block text-[10px] font-medium text-chronicle-primary">常驻品牌 Logo 图形</label>
-          <div v-if="brandKit?.logoSrc" class="flex items-center justify-between p-2 rounded-lg bg-white border border-chronicle-border">
+          <div
+            v-if="brandKit?.logoSrc"
+            v-on="brandLogoDropEvents"
+            class="relative flex items-center justify-between p-2 rounded-lg border transition"
+            :class="isDraggingBrandLogo ? 'border-dashed border-chronicle-accent bg-chronicle-accent-light/30' : 'bg-white border-chronicle-border'"
+          >
+            <div
+              v-if="isDraggingBrandLogo"
+              class="pointer-events-none absolute inset-0 z-10 rounded-lg bg-chronicle-accent-light/90 border border-dashed border-chronicle-accent flex items-center justify-center gap-1.5 text-[10px] font-medium text-chronicle-primary"
+            >
+              <Upload class="w-3 h-3 text-chronicle-accent" />
+              <span>松开更换常驻 Logo</span>
+            </div>
             <img :src="brandKit.logoSrc" class="h-8 max-w-[120px] object-contain" alt="Brand Logo" />
             <div class="flex items-center gap-1.5">
               <button
@@ -205,11 +216,15 @@ async function pickBadgeColor() {
           <button
             v-else
             type="button"
+            v-on="brandLogoDropEvents"
             @click="brandLogoInput?.click()"
-            class="w-full py-2 px-3 rounded-lg border border-dashed border-chronicle-border hover:border-chronicle-accent bg-white text-chronicle-primary text-[10px] font-medium flex items-center justify-center gap-1.5 transition"
+            class="w-full py-2.5 px-3 rounded-lg border border-dashed text-chronicle-primary text-[10px] font-medium flex flex-col items-center justify-center gap-0.5 transition"
+            :class="isDraggingBrandLogo ? 'border-chronicle-accent bg-chronicle-accent-light/40' : 'border-chronicle-border hover:border-chronicle-accent bg-white'"
           >
-            <Upload class="w-3 h-3 text-chronicle-accent" />
-            <span>设置店铺常驻透明 Logo</span>
+            <span class="flex items-center gap-1.5">
+              <Upload class="w-3 h-3 text-chronicle-accent" />
+              <span>{{ isDraggingBrandLogo ? '松开设为店铺常驻 Logo' : '点击或拖拽设置常驻透明 Logo' }}</span>
+            </span>
           </button>
         </div>
       </div>
@@ -259,11 +274,22 @@ async function pickBadgeColor() {
     </div>
 
     <!-- Custom Logo Upload Card -->
-    <div class="border border-chronicle-border rounded-xl p-4 bg-chronicle-surface space-y-2 shadow-xs">
+    <div
+      v-on="customLogoDropEvents"
+      class="relative border rounded-xl p-4 space-y-2 shadow-xs transition"
+      :class="isDraggingCustomLogo ? 'border-dashed border-chronicle-accent bg-chronicle-accent-light/30' : 'border-chronicle-border bg-chronicle-surface'"
+    >
+      <div
+        v-if="isDraggingCustomLogo"
+        class="pointer-events-none absolute inset-0 z-10 rounded-xl bg-chronicle-accent-light/90 border-2 border-dashed border-chronicle-accent flex items-center justify-center gap-1.5 text-xs font-medium text-chronicle-primary"
+      >
+        <Upload class="w-4 h-4 text-chronicle-accent" />
+        <span>松开添加为画布贴图</span>
+      </div>
       <input
         ref="fileInput"
         type="file"
-        accept="image/png,image/svg+xml,image/webp"
+        accept="image/png,image/svg+xml,image/webp,image/jpeg"
         class="hidden"
         @change="handleFileUpload"
       />
@@ -272,10 +298,10 @@ async function pickBadgeColor() {
         class="w-full py-2.5 px-3 rounded-lg border border-chronicle-border bg-white hover:bg-chronicle-fill text-chronicle-primary font-medium flex items-center justify-center gap-2 transition active:scale-[0.99] shadow-xs"
       >
         <Upload class="w-3.5 h-3.5 text-chronicle-accent" />
-        <span>上传店铺 Logo / 自定义贴图</span>
+        <span>点击或拖拽上传 Logo / 贴图</span>
       </button>
       <p class="text-[10px] text-chronicle-secondary text-center font-light">
-        支持透明背景 PNG 或矢量 SVG 格式，可任意拖拽与缩放
+        支持拖拽图片至此 · 透明 PNG / SVG / WebP，可任意拖拽与缩放
       </p>
     </div>
 

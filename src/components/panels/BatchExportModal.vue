@@ -13,6 +13,8 @@ import {
   FileArchive
 } from 'lucide-vue-next'
 import type { BatchImageItem, BatchExportOptions } from '@/types'
+import { readImageFilesFromInput } from '@/utils/imageFile'
+import { useImageDropZone, type DroppedImage } from '@/composables/useImageDropZone'
 
 const props = defineProps<{
   isOpen: boolean
@@ -38,43 +40,32 @@ const exportOptions = ref<BatchExportOptions>({
   namingPattern: 'numbered'
 })
 
-const isDragging = ref(false)
+function appendBatchImages(images: DroppedImage[]) {
+  for (const { file, src } of images) {
+    batchImages.value.push({
+      id: 'batch_' + Date.now() + Math.random().toString(36).slice(2, 6),
+      name: file.name,
+      src,
+      status: 'pending'
+    })
+  }
+}
 
-function handleFiles(files: FileList | null) {
-  if (!files || files.length === 0) return
-
-  const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'))
-  if (imageFiles.length === 0) {
+const { isDragging, dropEvents: batchDropEvents } = useImageDropZone({
+  multiple: true,
+  disabled: () => props.isProcessing,
+  onDropImages: (images) => {
+    appendBatchImages(images)
+  },
+  onInvalidFiles: () => {
     alert('请选取图片格式文件 (JPEG, PNG, WebP)')
-    return
   }
+})
 
-  for (const file of imageFiles) {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      if (e.target?.result) {
-        batchImages.value.push({
-          id: 'batch_' + Date.now() + Math.random().toString(36).slice(2, 6),
-          name: file.name,
-          src: e.target.result as string,
-          status: 'pending'
-        })
-      }
-    }
-    reader.readAsDataURL(file)
-  }
-}
-
-function handleFileSelect(e: Event) {
-  const target = e.target as HTMLInputElement
-  handleFiles(target.files)
-  target.value = ''
-}
-
-function handleDrop(e: DragEvent) {
-  e.preventDefault()
-  isDragging.value = false
-  handleFiles(e.dataTransfer?.files || null)
+async function handleFileSelect(e: Event) {
+  const images = await readImageFilesFromInput(e, true)
+  if (images.length === 0) return
+  appendBatchImages(images)
 }
 
 function removeImage(id: string) {
@@ -202,12 +193,13 @@ const progressPercent = computed(() => {
           </div>
 
           <div
-            @dragover.prevent="isDragging = true"
-            @dragleave.prevent="isDragging = false"
-            @drop="handleDrop"
-            @click="fileInputRef?.click()"
-            class="border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2 bg-chronicle-surface hover:bg-white"
-            :class="isDragging ? 'border-chronicle-accent bg-chronicle-accent-light/30' : 'border-chronicle-border'"
+            v-on="batchDropEvents"
+            @click="!isProcessing && fileInputRef?.click()"
+            class="border-2 border-dashed rounded-xl p-5 text-center transition flex flex-col items-center justify-center gap-2 bg-chronicle-surface"
+            :class="[
+              isProcessing ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-white',
+              isDragging ? 'border-chronicle-accent bg-chronicle-accent-light/30' : 'border-chronicle-border'
+            ]"
           >
             <div class="w-10 h-10 rounded-full bg-white border border-chronicle-border flex items-center justify-center text-chronicle-accent shadow-xs">
               <Upload class="w-5 h-5" />
